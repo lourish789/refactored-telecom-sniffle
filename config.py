@@ -32,7 +32,10 @@ RISK_HIGH = 0.75
 RISK_MEDIUM = 0.45
 
 # --- LLM / Agents ---
-GROQ_MODEL = os.getenv("GROQ_MODEL", "llama-3.1-8b-instant")
+# llama-3.1-8b-instant was shut down by Groq on 2026-08-16; gpt-oss-20b is its
+# recommended replacement. Override with GROQ_MODEL.
+GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-20b")
+GROQ_TIMEOUT_SECONDS = float(os.getenv("GROQ_TIMEOUT_SECONDS", "30"))
 GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
 
 # --- Streaming ---

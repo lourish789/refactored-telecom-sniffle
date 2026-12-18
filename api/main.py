@@ -17,6 +17,7 @@ GET  /                                dashboard frontend
 from __future__ import annotations
 
 import asyncio
+import logging
 import sys
 import time
 from contextlib import asynccontextmanager
@@ -30,7 +31,7 @@ import pandas as pd
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 import config
 from agents.fraud_investigator import investigate
@@ -51,6 +52,7 @@ class AppState:
 
 
 S = AppState()
+log = logging.getLogger("fraud.api")
 
 
 def _rescore_all():
@@ -84,19 +86,31 @@ app.add_middleware(
 
 class CDRIn(BaseModel):
     subscriber_id: str
-    timestamp: str
+    timestamp: str = Field(description="ISO-8601 time, e.g. 2026-01-01T10:00:00")
     call_type: str = Field(pattern="^(voice|sms|data)$")
     direction: str = Field(pattern="^(in|out)$")
     callee_id: str
     dest_prefix: str = "+234"
     duration_sec: float = 0.0
     tower_id: int = 0
-    tower_lat: float = 6.5
-    tower_lon: float = 3.35
+    # Required: defaulting these to one fixed point made every caller that
+    # omitted them score max_velocity_kmh = 0, silently disabling SIM-cloning
+    # detection.
+    tower_lat: float = Field(ge=-90, le=90)
+    tower_lon: float = Field(ge=-180, le=180)
     cost: float = 0.0
     plan_type: str = "prepaid"
     billing_status: str = "current"
     account_age_days: int = 365
+
+    @field_validator("timestamp")
+    @classmethod
+    def _parseable_timestamp(cls, v: str) -> str:
+        try:
+            pd.Timestamp(v)
+        except (ValueError, TypeError) as exc:
+            raise ValueError(f"unparseable timestamp {v!r}") from exc
+        return v
 
 
 class PredictRequest(BaseModel):
@@ -214,7 +228,19 @@ def predict(req: PredictRequest):
     df = _prepare_cdrs(req.cdrs)
     feats = build_features(df)
     scored = S.scorer.score(feats)
-    return {"scored_subscribers": _sub_records(scored)}
+    records = _sub_records(scored)
+    for rec, days in zip(records, scored["window_days"]):
+        rec["window_days"] = float(days)
+    short = [r["subscriber_id"] for r in records if r["window_days"] < config.N_DAYS - 1]
+    resp = {"scored_subscribers": records}
+    if short:
+        resp["warning"] = (
+            f"The models were trained on {config.N_DAYS}-day windows of CDRs. "
+            f"{len(short)} subscriber(s) here cover less than that, so volume "
+            "features (calls, distinct callees, towers) will look unusually low "
+            "and scores are less reliable."
+        )
+    return resp
 
 
 @app.post("/api/agent/investigate/{subscriber_id}")
@@ -241,11 +267,22 @@ async def agent_investigate(subscriber_id: str):
 async def _stream_loop():
     """Replays sampled CDRs as a live feed and rescores affected subscribers."""
     rng = np.random.default_rng()
-    while True:
+
+    def _tick():
         batch = S.cdrs.sample(config.STREAM_BATCH_SIZE, random_state=int(rng.integers(1e9)))
         subs = batch["subscriber_id"].unique().tolist()
         window = S.cdrs[S.cdrs["subscriber_id"].isin(subs)]
-        scored = S.scorer.score(build_features(window))
+        return batch, S.scorer.score(build_features(window))
+
+    while True:
+        try:
+            # pandas + model inference off the event loop, so API requests
+            # don't stall during every tick.
+            batch, scored = await asyncio.to_thread(_tick)
+        except Exception:
+            log.exception("stream tick failed; retrying next interval")
+            await asyncio.sleep(config.STREAM_INTERVAL_SECONDS)
+            continue
         flagged = scored[scored["risk_band"] != "low"]
         now = pd.Timestamp.utcnow().isoformat()
         for rec in _sub_records(flagged):

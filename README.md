@@ -33,7 +33,7 @@ api/main.py           FastAPI: batch scoring, alerts, live stream simulator,
         │
 agents/fraud_investigator.py
                       LangGraph 3-node graph (gather_evidence → classify_fraud
-                      → write_report) on Groq llama-3.1-8b-instant, with a
+                      → write_report) on Groq openai/gpt-oss-20b, with a
                       rule-based fallback when no API key is set
         │
 frontend/index.html   dashboard: KPI tiles, hourly volume, risk bands,
@@ -84,11 +84,18 @@ curl -X POST http://127.0.0.1:8000/api/predict -H "Content-Type: application/jso
   "cdrs": [{
     "subscriber_id": "TEST1", "timestamp": "2026-07-01T02:00:00",
     "call_type": "voice", "direction": "out", "callee_id": "N1",
-    "dest_prefix": "+882", "duration_sec": 900, "tower_id": 3, "cost": 60
+    "dest_prefix": "+882", "duration_sec": 900, "tower_id": 3,
+    "tower_lat": 6.52, "tower_lon": 3.37, "cost": 60
   }]
 }'
-# → {"scored_subscribers":[{"subscriber_id":"TEST1","risk_score":0.90,"risk_band":"high",...}]}
+# → {"scored_subscribers":[{"subscriber_id":"TEST1","risk_band":...,"window_days":1.0}],
+#    "warning":"The models were trained on 7-day windows of CDRs. ..."}
 ```
+
+`tower_lat`/`tower_lon` are required (they drive SIM-cloning detection), and an
+unparseable `timestamp` is rejected with a 422. The models were trained on 7-day
+windows per subscriber, so send a full window of CDRs per subscriber for a
+reliable score; shorter windows come back with a `warning`.
 
 ## Model performance (held-out test set)
 

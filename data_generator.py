@@ -109,7 +109,8 @@ def _cloning_cdrs(sub: pd.Series, start: pd.Timestamp) -> list[dict]:
     """Cloned SIM: two usage streams from towers ~40km apart, minutes between hits."""
     records = _normal_cdrs(sub, start)
     far_tower = int((sub.home_tower + N_TOWERS // 2) % N_TOWERS)
-    for r in RNG.choice(len(records), size=max(4, len(records) // 3), replace=False):
+    n_clone = min(max(4, len(records) // 3), len(records))
+    for r in RNG.choice(len(records), size=n_clone, replace=False):
         base_ts = records[int(r)]["timestamp"]
         ts = base_ts + pd.Timedelta(minutes=int(RNG.integers(2, 10)))
         records.append(_row(sub, ts, "voice", "+234", float(RNG.exponential(150)),
