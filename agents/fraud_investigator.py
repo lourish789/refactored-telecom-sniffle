@@ -33,7 +33,13 @@ def _get_llm():
     global _llm
     if _llm is None and config.GROQ_API_KEY:
         from langchain_groq import ChatGroq
-        _llm = ChatGroq(model=config.GROQ_MODEL, temperature=0.2, max_tokens=1024)
+        _llm = ChatGroq(
+            model=config.GROQ_MODEL,
+            temperature=0.2,
+            max_tokens=1024,
+            timeout=config.GROQ_TIMEOUT_SECONDS,  # never park a worker thread forever
+            max_retries=1,
+        )
     return _llm
 
 
@@ -150,6 +156,8 @@ def write_report(state: InvestigationState) -> dict:
     except Exception:
         report = (f"{state['evidence']}\n\nClassification: {state['fraud_type']}\n"
                   f"Recommended action: {FALLBACK_ACTIONS[state['fraud_type']]}")
+        # The LLM did not write this report, so don't label it as LLM output.
+        return {"report": report, "llm_used": False}
     return {"report": report}
 
 

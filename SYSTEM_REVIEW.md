@@ -7,6 +7,10 @@ against production fraud-management systems. July 2026.*
 
 ## Part 1 — Verified code-review findings
 
+> **Status (December 2026):** all ten correctness findings below are fixed on the
+> `backend-fixes` branch. The Groq model also moved from `llama-3.1-8b-instant`
+> (shut down 2026-08-16) to `openai/gpt-oss-20b`.
+
 ### Correctness (all independently verified)
 
 | # | Location | Finding | Verdict |

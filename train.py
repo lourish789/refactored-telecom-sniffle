@@ -40,7 +40,7 @@ def train():
     ).fit(Xs)
     # decision_function: lower = more anomalous. Convert to [0,1] anomaly score.
     raw = iso.decision_function(Xs)
-    iso_score = (raw.max() - raw) / (raw.max() - raw.min())
+    iso_score = (raw.max() - raw) / max(raw.max() - raw.min(), 1e-9)
     iso_auc = roc_auc_score(y, iso_score)
 
     # --- Supervised: XGBoost ---

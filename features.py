@@ -41,9 +41,12 @@ def build_features(cdrs: pd.DataFrame) -> pd.DataFrame:
     df["is_sms"] = df["call_type"] == "sms"
     df["is_out"] = df["direction"] == "out"
     df["is_short"] = df["is_voice"] & (df["duration_sec"] < SHORT_CALL_SEC)
-    n_days = max((df["timestamp"].max() - df["timestamp"].min()).days, 1)
-
     g = df.groupby("subscriber_id")
+    # Each subscriber's own active span, floored at one day. A batch-wide span
+    # put a single-day burst on a ~7x smaller cost scale than training.
+    span_days = (g["timestamp"].max() - g["timestamp"].min()).dt.total_seconds() / 86400
+    n_days = span_days.clip(lower=1.0)
+
     feats = pd.DataFrame({
         "total_calls": g.size(),
         "avg_duration": g["duration_sec"].mean(),
@@ -59,6 +62,7 @@ def build_features(cdrs: pd.DataFrame) -> pd.DataFrame:
         "premium_dest_ratio": g["is_premium_dest"].mean(),
         "short_call_ratio": g["is_short"].mean(),
     })
+    feats["window_days"] = n_days.round(2)
     feats["callee_reuse_ratio"] = 1 - feats["distinct_callees"] / feats["total_calls"].clip(lower=1)
     feats["max_velocity_kmh"] = g.apply(_max_velocity, include_groups=False)
 
